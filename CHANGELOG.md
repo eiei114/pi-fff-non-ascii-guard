@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.2.3] - 2026-12-15
+
+### Changed
+
+- Dependabot: chore(deps): bump actions/setup-node from 7.1.0 to 7.2.0 in the github-actions-dependencies group (#68).
+
 ## [0.2.2] - 2026-12-09
 
 ### Fixed
