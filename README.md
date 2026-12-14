@@ -214,7 +214,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 - No secrets read. The only environment lookup is the Pi SDK's agent config dir resolution (`PI_CODING_AGENT_DIR`), used to locate the rename mapping file.
 - Only renames files within the current Pi workspace directory.
 - Records original filenames in `<Pi agent config dir>/fff-non-ascii-guard/renames.json`, outside your documents (see [Usage summary](#usage-summary)).
-- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`).
+- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`) at any depth; on Windows the names are matched case-insensitively, so `Node_Modules` is skipped too.
 
 ## Links
 

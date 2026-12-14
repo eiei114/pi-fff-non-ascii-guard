@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.2.4] - 2026-12-15
+
+### Fixed
+
+- Windows: the scan now matches the excluded directory names
+  (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`)
+  case-insensitively, so an on-disk `Node_Modules`, `.GIT` or `.Claude` is
+  skipped instead of walked. Windows filesystems are case-insensitive, so those
+  spellings name the same directories, and walking a mixed-case dependency tree
+  is the most expensive mistake the exclusion list can make.
+  `scanNonAsciiPaths` takes an injectable `platform = process.platform` (the same
+  style as `buildRenamePlan`), so both branches are tested on a POSIX runner.
+  POSIX keeps today's exact, case-sensitive match: a case-sensitive filesystem
+  really does distinguish `Node_Modules` from `node_modules`, and folding there
+  would hide a real directory from the panic-prevention scan. The exclusion is
+  still entry-name based and skips only that entry, and the excluded-name list
+  itself is unchanged.
+
 ## [0.2.3] - 2026-12-15
 
 ### Changed
