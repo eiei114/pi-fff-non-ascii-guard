@@ -6,7 +6,7 @@
 >
 > **Constraints:** existing commands, tools, and main UX stay unless a compatibility fix is required. Secrets, publish, permissions, and production actions stay human-owned. Each seed is 30–90 minutes, independently verifiable, and carries a version-bump classification.
 
-Current package version: **0.2.3** — npm [`pi-fff-non-ascii-guard`](https://www.npmjs.com/package/pi-fff-non-ascii-guard). Prepared, not published. Merging does not release or publish; publication requires an explicit `release_authorized` dispatch into the protected `release` environment.
+Current package version: **0.2.4** — npm [`pi-fff-non-ascii-guard`](https://www.npmjs.com/package/pi-fff-non-ascii-guard). Prepared, not published. Merging does not release or publish; publication requires an explicit `release_authorized` dispatch into the protected `release` environment.
 
 ## What this extension does (shipped)
 
@@ -14,7 +14,7 @@ Current package version: **0.2.3** — npm [`pi-fff-non-ascii-guard`](https://ww
 - **fff tool gate** — blocks known tools (`grep`, `find_files`, and `fff_multi_grep`) and conservatively guards unknown `fff_*` tools while non-ASCII paths remain, preventing `fff-core` panics on UTF-8 byte boundaries.
 - **`list_non_ascii_paths` tool** — list files and directories with non-ASCII path segments.
 - **`sanitize_filenames` tool** — preview or execute safe ASCII-slug renames for files (non-ASCII directories are listed for manual rename).
-- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`.
+- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`; matched case-insensitively on Windows.
 - **Collision disambiguation** — slug collisions get automatic `-2`, `-3`, … suffixes.
 - **Rename log** — successful renames are recorded (old path, new path, timestamp) in `<Pi agent config dir>/fff-non-ascii-guard/renames.json`, so original names stay recoverable (0.2.0).
 
@@ -38,6 +38,7 @@ Make the panic-prevention guarantee robust as the surrounding tool surface evolv
 Keep the session-start scan cheap on large workspaces and reduce recurring token cost while non-ASCII paths exist.
 
 - ~~Add startup scan timing instrumentation to guide optimization~~ **shipped** (0.1.26) — `lib/scan-cache.ts` times each real scan with a monotonic clock and counts cache hits/misses; `readScanCacheStats()` exposes them and `list_non_ascii_paths` reports them in `details`.
+- ~~Skip mixed-case excluded directories on Windows~~ **shipped** (0.2.4) — the excluded names are matched case-insensitively on `win32` (an injectable `platform` keeps both branches tested on POSIX CI), so a `Node_Modules`, `.GIT` or `.Claude` directory is not walked; POSIX keeps the exact match.
 - ~~Reduce the recurring `before_agent_start` hint cost~~ **shipped** (0.2.1) — the first agent start of a session appends the full hint; a later start with the same blocking category and total path count appends a one-line `Still blocked` reminder instead, and a changed count or category, a clean scan, or a new session restores the full hint.
 
 ## Guard feature priorities (fff tool-gate coverage)
@@ -84,12 +85,12 @@ Suggested order: M1 (03, 04) → M2 (05) → M3 (06). 07 is a feature that needs
 
 ## pi-extension-template compliance checklist
 
-Status as of **0.2.3**. Baseline: [`pi-extension-template/Docs/pi-extension-oss-rules.md`](https://github.com/eiei114/pi-extension-template).
+Status as of **0.2.4**. Baseline: [`pi-extension-template/Docs/pi-extension-oss-rules.md`](https://github.com/eiei114/pi-extension-template).
 
 | Area | Status | Notes |
 |---|---|---|
 | README (minimal-docs policy, badges) | ✅ | Restructured in 0.1.2; the seven current badges cover CI, Publish, npm version, npm downloads, License, Pi Package, and npm Trusted Publishing, and the one-line pitch sits under them. |
-| CHANGELOG (Keep a Changelog) | ✅ | Maintained through 0.2.3. |
+| CHANGELOG (Keep a Changelog) | ✅ | Maintained through 0.2.4. |
 | LICENSE (MIT) | ✅ | Present. |
 | SECURITY.md | ✅ | Added in 0.1.6, linked from README. |
 | `package.json` minimum (`files`, `pi.extensions`, metadata) | ✅ | `files` ships README, ROADMAP, CHANGELOG, LICENSE, SECURITY, `extensions`, `lib`. |

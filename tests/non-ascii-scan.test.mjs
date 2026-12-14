@@ -517,3 +517,114 @@ test("scanNonAsciiPaths stays silent for an ASCII-only excluded directory", () =
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// A Windows filesystem is case-insensitive, so an on-disk `Node_Modules`,
+// `.GIT` or `.Claude` is the same directory the exclusion list names in lower
+// case, and walking it is the most expensive mistake the list can make. The
+// scan takes an injectable `platform` (the same style as `buildRenamePlan`) so
+// both branches are pinned here whatever the host: no case below depends on the
+// runner's platform or on its filesystem's case sensitivity, and each fixture
+// creates only one casing per parent directory.
+const mixedCaseExcludedNames = ["Node_Modules", ".GIT", ".Claude"];
+const caseSensitivePlatforms = ["linux", "darwin"];
+
+test("scanNonAsciiPaths skips mixed-case excluded directories on win32", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-win32-");
+  try {
+    for (const name of mixedCaseExcludedNames) {
+      fs.mkdirSync(path.join(tmp, name, "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, name, "日本語.txt"), "fixture\n");
+      fs.writeFileSync(
+        path.join(tmp, name, "pkg", "日本語.txt"),
+        "fixture\n"
+      );
+    }
+
+    // Nothing outside the excluded directories exists, so an unguarded walk
+    // would report two non-ASCII files per mixed-case name.
+    assert.deepEqual(scanNonAsciiPaths(tmp, "win32"), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths still walks a mixed-case excluded directory on POSIX", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-posix-");
+  try {
+    fs.mkdirSync(path.join(tmp, "Node_Modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "Node_Modules", "日本語.txt"), "fixture\n");
+    fs.writeFileSync(
+      path.join(tmp, "Node_Modules", "pkg", "日本語.txt"),
+      "fixture\n"
+    );
+
+    // A case-sensitive filesystem really does distinguish `Node_Modules` from
+    // `node_modules`, so the directory stays owned by the scan.
+    const expected = [
+      "Node_Modules/pkg/日本語.txt",
+      "Node_Modules/日本語.txt",
+    ].sort();
+    for (const platform of caseSensitivePlatforms) {
+      assert.deepEqual(
+        scanNonAsciiPaths(tmp, platform)
+          .map((e) => e.relativePath)
+          .sort(),
+        expected,
+        `${platform} must keep the case-sensitive exclusion match`
+      );
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths folds the case of the excluded entry only on win32", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-entry-");
+  try {
+    // A mixed-case excluded name inside a non-ASCII directory: the outer
+    // segment stays the actionable finding, the dependency file below it is
+    // not walked.
+    fs.mkdirSync(path.join(tmp, "日本語", "Node_Modules"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "日本語", "Node_Modules", "日本語.txt"),
+      "fixture\n"
+    );
+    // A mixed-case excluded name inside an ASCII directory must not stop the
+    // walk of its siblings.
+    fs.mkdirSync(path.join(tmp, "src", "Node_Modules"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "src", "Node_Modules", "日本語.txt"),
+      "fixture\n"
+    );
+    fs.writeFileSync(path.join(tmp, "src", "日本語.txt"), "fixture\n");
+
+    assert.deepEqual(
+      scanNonAsciiPaths(tmp, "win32")
+        .map((e) => e.relativePath)
+        .sort(),
+      ["src/日本語.txt", "日本語"].sort()
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths skips exactly-cased excluded names on every platform", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-exact-");
+  try {
+    for (const name of EXCLUDE_DIRS) {
+      fs.mkdirSync(path.join(tmp, name), { recursive: true });
+      fs.writeFileSync(path.join(tmp, name, "日本語.txt"), "fixture\n");
+    }
+
+    for (const platform of ["win32", ...caseSensitivePlatforms]) {
+      assert.deepEqual(
+        scanNonAsciiPaths(tmp, platform),
+        [],
+        `${platform} must skip the exactly-cased names`
+      );
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -37,7 +37,7 @@ This extension prevents the known crash by keeping scanned filenames ASCII-safe.
 - **Warning notification** — alerts the LLM when problematic paths are found
 - **`list_non_ascii_paths` tool** — list files and directories with non-ASCII path segments
 - **`sanitize_filenames` tool** — preview or execute safe ASCII slug renames for files
-- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`
+- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`, matched case-insensitively on Windows
 - **Collision disambiguation** — when two files slug to the same name, appends `-2`, `-3`, … and continues
 
 ## Install
@@ -214,7 +214,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 - No secrets read. The only environment lookup is the Pi SDK's agent config dir resolution (`PI_CODING_AGENT_DIR`), used to locate the rename mapping file.
 - Only renames files within the current Pi workspace directory.
 - Records original filenames in `<Pi agent config dir>/fff-non-ascii-guard/renames.json`, outside your documents (see [Usage summary](#usage-summary)).
-- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`).
+- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`) at any depth; on Windows the names are matched case-insensitively, so `Node_Modules` is skipped too.
 
 ## Links
 
