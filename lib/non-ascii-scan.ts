@@ -59,10 +59,32 @@ export function countNonAsciiByKind(entries: NonAsciiEntry[]): {
   return { files: files.length, dirs: directories.length, total: entries.length };
 }
 
-export function scanNonAsciiPaths(cwd: string): NonAsciiEntry[] {
+/**
+ * Walk `cwd` and report every non-ASCII path segment.
+ *
+ * `platform` is injectable (the same style as `buildRenamePlan`) so the Windows
+ * exclusion rule is testable on a POSIX runner.
+ */
+export function scanNonAsciiPaths(
+  cwd: string,
+  platform = process.platform
+): NonAsciiEntry[] {
   const results: NonAsciiEntry[] = [];
   const seen = new Set<string>();
   const cwdHasNonAscii = hasNonAscii(toPosix(cwd));
+
+  // Windows filesystems are case-insensitive, so an on-disk `Node_Modules` is
+  // the same directory as `node_modules` and must not be walked either. POSIX
+  // keeps the exact match: folding case there would hide a real directory from
+  // the panic-prevention scan.
+  const foldExcludeCase = platform === "win32";
+  const excludedDirs = foldExcludeCase
+    ? new Set(Array.from(EXCLUDE_DIRS, (name) => name.toLowerCase()))
+    : EXCLUDE_DIRS;
+
+  function isExcludedDir(name: string): boolean {
+    return excludedDirs.has(foldExcludeCase ? name.toLowerCase() : name);
+  }
 
   if (cwdHasNonAscii) {
     record(".", "directory");
@@ -94,7 +116,7 @@ export function scanNonAsciiPaths(cwd: string): NonAsciiEntry[] {
     }
 
     for (const entry of entries) {
-      if (EXCLUDE_DIRS.has(entry.name)) continue;
+      if (isExcludedDir(entry.name)) continue;
       const flagged = inNonAsciiSubtree || hasNonAscii(entry.name);
 
       if (entry.isDirectory()) {

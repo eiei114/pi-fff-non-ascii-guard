@@ -37,7 +37,7 @@ This extension prevents the known crash by keeping scanned filenames ASCII-safe.
 - **Warning notification** — alerts the LLM when problematic paths are found
 - **`list_non_ascii_paths` tool** — list files and directories with non-ASCII path segments
 - **`sanitize_filenames` tool** — preview or execute safe ASCII slug renames for files
-- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`
+- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`, matched case-insensitively on Windows
 - **Collision disambiguation** — when two files slug to the same name, appends `-2`, `-3`, … and continues
 
 ## Install

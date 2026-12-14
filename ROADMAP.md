@@ -14,7 +14,7 @@ Current package version: **0.2.3** — npm [`pi-fff-non-ascii-guard`](https://ww
 - **fff tool gate** — blocks known tools (`grep`, `find_files`, and `fff_multi_grep`) and conservatively guards unknown `fff_*` tools while non-ASCII paths remain, preventing `fff-core` panics on UTF-8 byte boundaries.
 - **`list_non_ascii_paths` tool** — list files and directories with non-ASCII path segments.
 - **`sanitize_filenames` tool** — preview or execute safe ASCII-slug renames for files (non-ASCII directories are listed for manual rename).
-- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`.
+- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`; matched case-insensitively on Windows.
 - **Collision disambiguation** — slug collisions get automatic `-2`, `-3`, … suffixes.
 - **Rename log** — successful renames are recorded (old path, new path, timestamp) in `<Pi agent config dir>/fff-non-ascii-guard/renames.json`, so original names stay recoverable (0.2.0).
 
