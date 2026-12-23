@@ -21,14 +21,17 @@ const maxCapturedOutputChars = 100_000;
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const manifest = readJson(resolve(root, "package.json"));
 const packageVersions = {};
-const expectedSdkVersion = "1.8.0";
+const pinnedVersions = Object.values(SDK_PACKAGE_VERSIONS);
+const expectedSdkVersion = pinnedVersions[0];
 
+if (!pinnedVersions.length || new Set(pinnedVersions).size !== 1 || !/^\d+\.\d+\.\d+$/.test(String(expectedSdkVersion))) {
+  throw new Error(`Smoke requires the pi-sdk dev/test pins to name one stable version; got ${JSON.stringify(SDK_PACKAGE_VERSIONS)}`);
+}
 for (const name of Object.keys(SDK_PACKAGE_VERSIONS)) {
-  const version = expectedSdkVersion;
   const installed = readJson(resolve(root, "node_modules", name, "package.json")).version;
   packageVersions[name] = installed;
-  if (manifest.devDependencies?.[name] !== version || installed !== version) {
-    throw new Error(`Smoke requires ${name} dev/test pin and installed version ${version}; got ${manifest.devDependencies?.[name]} / ${installed}`);
+  if (manifest.devDependencies?.[name] !== expectedSdkVersion || installed !== expectedSdkVersion) {
+    throw new Error(`Smoke requires ${name} dev/test pin and installed version ${expectedSdkVersion}; got ${manifest.devDependencies?.[name]} / ${installed}`);
   }
 }
 
