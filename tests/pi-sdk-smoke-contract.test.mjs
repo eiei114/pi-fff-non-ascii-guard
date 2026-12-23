@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   behaviorAssertions,
   countRuntimeErrors,
   parseJsonLines,
+  SDK_PACKAGES,
   SDK_VERSIONS,
   VERIFICATION_CONTRACT,
 } from "../scripts/pi-sdk-smoke-contract.mjs";
+
+const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 const warning = {
   type: "extension_ui_request",
@@ -30,9 +34,21 @@ const blockedGrep = {
   result: { content: [{ type: "text", text: "Blocked grep: 1 non-ASCII path(s)\n  - 日本語.txt (file)" }] },
 };
 
-test("smoke contract pins the frozen SDK and parses LF/CRLF JSON lines", () => {
+test("smoke contract follows the package.json dev pin and parses LF/CRLF JSON lines", () => {
   assert.equal(VERIFICATION_CONTRACT, "pi-sdk-behavior-v2");
-  assert.deepEqual(Object.values(SDK_VERSIONS), ["1.8.0", "1.8.0", "1.8.0", "1.8.0"]);
+  assert.deepEqual([...SDK_PACKAGES], [
+    "@earendil-works/pi-agent-core",
+    "@earendil-works/pi-ai",
+    "@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-tui",
+  ]);
+  const pins = Object.values(SDK_VERSIONS);
+  assert.deepEqual(Object.keys(SDK_VERSIONS), [...SDK_PACKAGES]);
+  for (const name of SDK_PACKAGES) {
+    assert.equal(SDK_VERSIONS[name], manifest.devDependencies[name]);
+  }
+  assert.equal(new Set(pins).size, 1, `the four pi-sdk dev pins must name one version: ${pins.join(", ")}`);
+  assert.match(pins[0], /^\d+\.\d+\.\d+$/);
   const response = { type: "response", command: "prompt", success: true };
   assert.deepEqual(parseJsonLines(`not-json\r\n${JSON.stringify(response)}\n\n`), [response]);
 });

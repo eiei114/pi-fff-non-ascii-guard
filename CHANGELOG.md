@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.2.6] - 2026-12-23
+
+### Changed
+
+- Dependabot: chore(deps-dev): bump the pi-sdk group across 1 directory with
+  4 updates (#76). The Pi SDK dev/test pins move from 1.8.0 to 1.10.0; the only
+  breaking change in that range is the `codemode` tool's `reachesTools` no longer
+  listing tools still arriving through pending namespaces, and this extension
+  registers no pending namespaces and does not use `codemode`.
+
+### Fixed
+
+- The Pi SDK smoke probes read the expected SDK version from the
+  `package.json` dev/test pins instead of a literal `1.8.0`, and fail unless the
+  four pins name one stable version and the installed packages match it. The
+  guard itself is unchanged; a Dependabot pin bump now moves the pin and its
+  lockfile instead of also failing CI on a stale literal. The curated
+  `docs/verification/pi-sdk-smoke.json` report is regenerated against the
+  installed 1.10.0 host.
+
 ## [0.2.5] - 2026-12-22
 
 ### Changed

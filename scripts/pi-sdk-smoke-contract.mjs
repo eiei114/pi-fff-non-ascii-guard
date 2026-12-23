@@ -1,10 +1,21 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 export const VERIFICATION_CONTRACT = "pi-sdk-behavior-v2";
-export const SDK_VERSIONS = Object.freeze({
-  "@earendil-works/pi-agent-core": "1.8.0",
-  "@earendil-works/pi-ai": "1.8.0",
-  "@earendil-works/pi-coding-agent": "1.8.0",
-  "@earendil-works/pi-tui": "1.8.0",
-});
+// The smoke probes run the SDK the package actually pins, so the expected
+// versions are read from package.json devDependencies. A Dependabot bump then
+// only moves the pin and its lockfile instead of also failing on a literal here.
+export const SDK_PACKAGES = Object.freeze([
+  "@earendil-works/pi-agent-core",
+  "@earendil-works/pi-ai",
+  "@earendil-works/pi-coding-agent",
+  "@earendil-works/pi-tui",
+]);
+const manifest = JSON.parse(readFileSync(resolve(import.meta.dirname, "..", "package.json"), "utf8"));
+const devPins = manifest.devDependencies ?? {};
+export const SDK_VERSIONS = Object.freeze(Object.fromEntries(
+  SDK_PACKAGES.map((name) => [name, devPins[name] ?? null]),
+));
 export const UNHANDLED_ERROR_PATTERN = /UnhandledPromiseRejection|uncaught exception|shutdown error/i;
 export const EXTENSION_LOAD_ERROR_PATTERN = /Failed to load extension|Error loading extension/i;
 
