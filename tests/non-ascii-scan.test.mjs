@@ -13,6 +13,7 @@ const {
   filterNonAsciiDirectories,
   filterNonAsciiFiles,
   hasNonAscii,
+  isFilesystemRoot,
   isRenamableFile,
   partitionNonAsciiEntries,
   scanNonAsciiPaths,
@@ -31,6 +32,63 @@ test("hasNonAscii detects multibyte characters", () => {
   assert.equal(hasNonAscii("hello.gs"), false);
   assert.equal(hasNonAscii("あり.gs"), true);
   assert.equal(hasNonAscii("wrapあり・nullなし"), true);
+});
+
+test("isFilesystemRoot folds case and separators for a win32 drive root", () => {
+  for (const spelling of [
+    "C:\\",
+    "c:\\",
+    "C:/",
+    "c:/",
+    "C:\\.",
+    "C:\\foo\\..",
+    "C:\\Users\\..\\..",
+    "\\\\?\\C:\\",
+    "\\\\?\\c:\\",
+    "\\\\?\\C:\\foo\\..",
+    "//?/c:/",
+  ]) {
+    assert.equal(isFilesystemRoot(spelling, "win32"), true, `${spelling} is a win32 drive root`);
+  }
+  assert.equal(isFilesystemRoot("C:\\Users\\project", "win32"), false);
+  assert.equal(isFilesystemRoot("C:\\Users\\project\\", "win32"), false);
+  assert.equal(isFilesystemRoot("C:\\Users\\project\\..", "win32"), false);
+});
+
+test("isFilesystemRoot recognises a win32 UNC share root only", () => {
+  for (const spelling of [
+    "\\\\server\\share",
+    "\\\\server\\share\\",
+    "//server/share",
+    "//server/share/",
+    "\\\\server\\share\\foo\\..",
+    "\\\\server\\share\\vault\\..",
+    "\\\\?\\UNC\\server\\share",
+    "\\\\?\\UNC\\server\\share\\",
+    "//?/UNC/server/share",
+  ]) {
+    assert.equal(isFilesystemRoot(spelling, "win32"), true, `${spelling} is a win32 UNC share root`);
+  }
+  assert.equal(isFilesystemRoot("\\\\server\\share\\vault", "win32"), false);
+});
+
+test("isFilesystemRoot accepts the POSIX root and rejects a normal directory", () => {
+  for (const spelling of ["/", "//", "///", "/.", "/..", "/foo/..", "/home/user/../.."]) {
+    assert.equal(isFilesystemRoot(spelling, "posix"), true, `${spelling} is the POSIX root`);
+  }
+  assert.equal(isFilesystemRoot("/home/user/project", "posix"), false);
+  assert.equal(isFilesystemRoot("/home/user/project/", "posix"), false);
+  assert.equal(isFilesystemRoot("/home/user/project/../..", "posix"), false);
+});
+
+// The extension calls the helper with the host platform and an absolute
+// `ctx.cwd`, so pin that path too: the repository root is never a filesystem
+// root, and the root it lives under always is.
+test("isFilesystemRoot answers for the host platform and real paths", () => {
+  const repoRoot = path.resolve(root, "..");
+  assert.equal(isFilesystemRoot(repoRoot), false);
+  assert.equal(isFilesystemRoot(path.parse(repoRoot).root), true);
+  assert.equal(isFilesystemRoot(path.parse(repoRoot).root + "."), true);
 });
 
 test("toAsciiSlug converts mixed script basenames", () => {
@@ -315,6 +373,50 @@ function symlinkWorkspace(t, name) {
   fs.mkdirSync(symlinkScratchRoot, { recursive: true });
   return fs.mkdtempSync(path.join(symlinkScratchRoot, name));
 }
+
+function removeLink(linkPath) {
+  try {
+    fs.unlinkSync(linkPath);
+  } catch {
+    try {
+      fs.rmdirSync(linkPath);
+    } catch {
+      // The link is already gone; nothing left to clean up.
+    }
+  }
+}
+
+test("isFilesystemRoot resolves a symlink to the filesystem root", (t) => {
+  const tmp = symlinkWorkspace(t, "fff-guard-root-symlink-");
+  const links = [];
+  try {
+    const rootDir = path.parse(tmp).root;
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    const rootLink = path.join(tmp, "root-link");
+    if (!symlinkOrSkip(t, rootDir, rootLink, linkType)) return;
+    links.push(rootLink);
+    assert.equal(isFilesystemRoot(rootLink), true);
+    assert.equal(isFilesystemRoot(rootLink + path.sep), true);
+    if (process.platform !== "win32") {
+      // On POSIX, `readdirSync` follows the link before resolving `..`, so a
+      // purely lexical check would miss this path and walk the whole
+      // filesystem. Windows collapses `..` before reaching the reparse point.
+      assert.equal(isFilesystemRoot(rootLink + path.sep + ".."), true);
+      assert.equal(isFilesystemRoot(rootLink + path.sep + "."), true);
+    }
+
+    // A symlink to a normal directory is still a workspace, not a root.
+    const normalDir = path.join(tmp, "normal");
+    fs.mkdirSync(normalDir);
+    const normalLink = path.join(tmp, "normal-link");
+    if (!symlinkOrSkip(t, normalDir, normalLink, linkType)) return;
+    links.push(normalLink);
+    assert.equal(isFilesystemRoot(normalLink), false);
+  } finally {
+    for (const link of links) removeLink(link);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
 
 test("scanNonAsciiPaths records a non-ASCII symlink name without following it", (t) => {
   const tmp = symlinkWorkspace(t, "fff-guard-symlink-name-");

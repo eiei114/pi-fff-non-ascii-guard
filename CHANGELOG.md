@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## [0.2.7] - 2026-12-29
+
+### Fixed
+
+- `session_start` no longer scans the workspace when the working directory
+  is or resolves to a filesystem root (`/` on POSIX, `C:\`, a UNC share
+  root, a `\\?\`-prefixed drive/UNC root on Windows, a symlink to the
+  root, or a non-normalised spelling that only reaches the root after
+  resolving `..` or following a link). A root is never a checkout, so the
+  walk could not produce an actionable warning — no rename clears a
+  non-ASCII root path either — while the Pi host waits for it
+  synchronously before it can answer any request: an ACP client that
+  started a session with `/` as its `session/new` cwd never got a
+  response and its model refresh failed (#71). The startup warning is
+  skipped in that workspace as well. Only the startup path changes:
+  gated fff tool calls still scan and still block at a filesystem root,
+  the `before_agent_start` hint is unchanged, and `list_non_ascii_paths`
+  and `sanitize_filenames` still scan on demand. The check is exported as
+  `isFilesystemRoot(target, platform?)` from `lib/non-ascii-scan.ts`: it
+  resolves symlinks on the host platform and handles win32 case folding,
+  trailing separators, UNC roots and `\\?\` namespace spellings.
+
 ## [0.2.6] - 2026-12-23
 
 ### Changed
