@@ -60,10 +60,10 @@ function rootPathCheck(target: string, platform: string): boolean {
  * root either), while the walk itself is unbounded synchronous work the
  * host waits for before it can answer any RPC: an ACP `session/new` whose
  * cwd is `/` times out. On the host platform a lexical non-root is also
- * resolved with `fs.realpathSync.native` (the JS `fs.realpathSync` collapses
- * `..` lexically before following links on some Node versions), so a symlink to the root or a POSIX path
- * like `<link>/..` that only reaches the root after following the link is
- * still recognised; `platform` is injectable so the win32 spelling stays
+ * resolved with `fs.realpathSync.native`, so a symlink to the root or a POSIX
+ * path like `<link>/..` that only reaches the root after following the link is
+ * still recognised (the JS `fs.realpathSync` can collapse `..` before it
+ * follows links); `platform` is injectable so the win32 spelling stays
  * testable on any host, in the same style as `buildRenamePlan`.
  */
 export function isFilesystemRoot(
