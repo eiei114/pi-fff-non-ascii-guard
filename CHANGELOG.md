@@ -7,23 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-## [0.2.3] - 2026-12-09
+## [0.2.7] - 2026-12-29
 
 ### Fixed
 
-- `session_start` no longer scans the workspace when the resolved working
-  directory is a filesystem root (`/` on POSIX, `C:\` or a UNC share root on
-  Windows). A root is never a checkout, so the walk could not produce an
-  actionable warning — no rename clears a non-ASCII root path either — while
-  the Pi host waits for it synchronously before it can answer any request: an
-  ACP client that started a session with `/` as its `session/new` cwd never
-  got a response and its model refresh failed (#71). The startup warning is
-  skipped in that workspace as well. Only the startup path changes: gated fff
-  tool calls still scan and still block at a filesystem root, the
-  `before_agent_start` hint is unchanged, and `list_non_ascii_paths` and
-  `sanitize_filenames` still scan on demand. The check is exported as
-  `isFilesystemRoot(target, platform?)` from `lib/non-ascii-scan.ts`, with
-  win32 case folding and trailing-separator handling.
+- `session_start` no longer scans the workspace when the working directory
+  is or resolves to a filesystem root (`/` on POSIX, `C:\`, a UNC share
+  root, a `\\?\`-prefixed drive/UNC root on Windows, a symlink to the
+  root, or a non-normalised spelling that only reaches the root after
+  resolving `..` or following a link). A root is never a checkout, so the
+  walk could not produce an actionable warning — no rename clears a
+  non-ASCII root path either — while the Pi host waits for it
+  synchronously before it can answer any request: an ACP client that
+  started a session with `/` as its `session/new` cwd never got a
+  response and its model refresh failed (#71). The startup warning is
+  skipped in that workspace as well. Only the startup path changes:
+  gated fff tool calls still scan and still block at a filesystem root,
+  the `before_agent_start` hint is unchanged, and `list_non_ascii_paths`
+  and `sanitize_filenames` still scan on demand. The check is exported as
+  `isFilesystemRoot(target, platform?)` from `lib/non-ascii-scan.ts`: it
+  resolves symlinks on the host platform and handles win32 case folding,
+  trailing separators, UNC roots and `\\?\` namespace spellings.
+
+## [0.2.6] - 2026-12-23
+
+### Changed
+
+- Dependabot: chore(deps-dev): bump the pi-sdk group across 1 directory with
+  4 updates (#76). The Pi SDK dev/test pins move from 1.8.0 to 1.10.0; the only
+  breaking change in that range is the `codemode` tool's `reachesTools` no longer
+  listing tools still arriving through pending namespaces, and this extension
+  registers no pending namespaces and does not use `codemode`.
+
+### Fixed
+
+- The Pi SDK smoke probes read the expected SDK version from the
+  `package.json` dev/test pins instead of a literal `1.8.0`, and fail unless the
+  four pins name one stable version and the installed packages match it. The
+  guard itself is unchanged; a Dependabot pin bump now moves the pin and its
+  lockfile instead of also failing CI on a stale literal. The curated
+  `docs/verification/pi-sdk-smoke.json` report is regenerated against the
+  installed 1.10.0 host.
+
+## [0.2.5] - 2026-12-22
+
+### Changed
+
+- Dependabot: chore(deps-dev): bump the npm-dependencies group across 1 directory with 3 updates (#79).
+
+## [0.2.4] - 2026-12-15
+
+### Fixed
+
+- Windows: the scan now matches the excluded directory names
+  (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`)
+  case-insensitively, so an on-disk `Node_Modules`, `.GIT` or `.Claude` is
+  skipped instead of walked. Windows filesystems are case-insensitive, so those
+  spellings name the same directories, and walking a mixed-case dependency tree
+  is the most expensive mistake the exclusion list can make.
+  `scanNonAsciiPaths` takes an injectable `platform = process.platform` (the same
+  style as `buildRenamePlan`), so both branches are tested on a POSIX runner.
+  POSIX keeps today's exact, case-sensitive match: a case-sensitive filesystem
+  really does distinguish `Node_Modules` from `node_modules`, and folding there
+  would hide a real directory from the panic-prevention scan. The exclusion is
+  still entry-name based and skips only that entry, and the excluded-name list
+  itself is unchanged.
+
+## [0.2.3] - 2026-12-15
+
+### Changed
+
+- Dependabot: chore(deps): bump actions/setup-node from 7.1.0 to 7.2.0 in the github-actions-dependencies group (#68).
 
 ## [0.2.2] - 2026-12-09
 

@@ -32,12 +32,12 @@ This extension prevents the known crash by keeping scanned filenames ASCII-safe.
 
 ## Features
 
-- **Session-start scan** — automatically detects non-ASCII paths when a Pi session begins; the result is cached for a short window (5 s), so a manual rename is noticed without restarting the session. The scan is skipped when the working directory is a filesystem root (`/`, `C:\`), which is never a checkout
+- **Session-start scan** — automatically detects non-ASCII paths when a Pi session begins; the result is cached for a short window (5 s), so a manual rename is noticed without restarting the session. The scan is skipped when the working directory is or resolves to a filesystem root (`/`, `C:\`), which is never a checkout
 - **fff tool gate** — blocks known tools (`grep`, `find_files`, and `fff_multi_grep`) and conservatively guards unknown `fff_*` tools while non-ASCII paths remain (prevents fff-core panic)
 - **Warning notification** — alerts the LLM when problematic paths are found
 - **`list_non_ascii_paths` tool** — list files and directories with non-ASCII path segments
 - **`sanitize_filenames` tool** — preview or execute safe ASCII slug renames for files
-- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`
+- **Smart exclusions** — skips `.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, and `node_modules`, matched case-insensitively on Windows
 - **Collision disambiguation** — when two files slug to the same name, appends `-2`, `-3`, … and continues
 
 ## Install
@@ -75,7 +75,7 @@ The system-prompt hint is progressive: the first agent start of a session append
 
 The scan result is cached for 5 seconds, so after a manual directory rename the gate re-scans and unblocks within that window — no session restart needed.
 
-The session-start scan is skipped entirely when the resolved working directory is a filesystem root (`/` on POSIX, `C:\` or a UNC share root on Windows): a root is never a checkout, so the walk cannot produce an actionable warning, and Pi waits for it synchronously before it can answer any request — an ACP client that starts a session with `/` as its working directory would otherwise stall ([issue #71](https://github.com/eiei114/pi-fff-non-ascii-guard/issues/71)). No warning is shown for such a session. This changes the startup path only: gated fff tool calls still scan and still block in a root workspace, the `before_agent_start` hint is unchanged, and `list_non_ascii_paths` / `sanitize_filenames` still scan when you call them.
+The session-start scan is skipped entirely when the working directory is or resolves to a filesystem root (`/` on POSIX, `C:\`, a UNC share root or a `\\?\`-prefixed root on Windows, including symlinks and non-normalised spellings): a root is never a checkout, so the walk cannot produce an actionable warning, and Pi waits for it synchronously before it can answer any request — an ACP client that starts a session with `/` as its working directory would otherwise stall ([issue #71](https://github.com/eiei114/pi-fff-non-ascii-guard/issues/71)). No warning is shown for such a session. This changes the startup path only: gated fff tool calls still scan and still block in a root workspace, the `before_agent_start` hint is unchanged, and `list_non_ascii_paths` / `sanitize_filenames` still scan when you call them.
 
 ## Usage summary
 
@@ -216,7 +216,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 - No secrets read. The only environment lookup is the Pi SDK's agent config dir resolution (`PI_CODING_AGENT_DIR`), used to locate the rename mapping file.
 - Only renames files within the current Pi workspace directory.
 - Records original filenames in `<Pi agent config dir>/fff-non-ascii-guard/renames.json`, outside your documents (see [Usage summary](#usage-summary)).
-- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`).
+- Skips hidden and internal directories (`.git`, `.obsidian`, `.pi`, `.claude`, `.scratch`, `node_modules`) at any depth; on Windows the names are matched case-insensitively, so `Node_Modules` is skipped too.
 
 ## Links
 

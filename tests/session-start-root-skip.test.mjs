@@ -53,6 +53,28 @@ function makeWorkspace(prefix) {
   return fs.mkdtempSync(path.join(scratchRoot, prefix));
 }
 
+function symlinkOrSkip(t, target, linkPath, type) {
+  try {
+    fs.symlinkSync(target, linkPath, type);
+    return true;
+  } catch (err) {
+    t.skip(`symlinks unavailable on this platform: ${err.message}`);
+    return false;
+  }
+}
+
+function removeLink(linkPath) {
+  try {
+    fs.unlinkSync(linkPath);
+  } catch {
+    try {
+      fs.rmdirSync(linkPath);
+    } catch {
+      // The link is already gone; nothing left to clean up.
+    }
+  }
+}
+
 function notifyCollector() {
   const messages = [];
   return {
@@ -128,4 +150,65 @@ test("session_start keeps the move-the-checkout wording for a non-ASCII workspac
   assert.equal(after.cacheMisses, 1);
   assert.match(collector.messages[0].message, /move the checkout to an ASCII path/);
   assert.doesNotMatch(collector.messages[0].message, /LLM: call sanitize_filenames/);
+});
+
+test("session_start at a non-normalised filesystem root reads no directory", async () => {
+  const cwd = path.parse(repoRoot).root + ".";
+  assert.equal(isFilesystemRoot(cwd), true, "fixture cwd must resolve to a filesystem root");
+
+  const collector = notifyCollector();
+  const { before, after } = await startSession(cwd, collector.ui);
+
+  assert.deepEqual(collector.messages, []);
+  assert.equal(after.scanCount, before.scanCount);
+  assert.equal(after.cacheMisses, 0, "the scan entry point must never be called");
+  assert.equal(after.cacheHits, 0);
+});
+
+test("session_start at a symlinked filesystem root reads no directory", async (t) => {
+  const workspace = makeWorkspace("pi-fff-root-skip-symlink-");
+  const rootLink = path.join(workspace, "root-link");
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const linked = symlinkOrSkip(t, path.parse(repoRoot).root, rootLink, linkType);
+  try {
+    if (!linked) return;
+    assert.equal(isFilesystemRoot(rootLink), true, "fixture cwd must resolve to a filesystem root");
+
+    const collector = notifyCollector();
+    const { before, after } = await startSession(rootLink, collector.ui);
+
+    assert.deepEqual(collector.messages, []);
+    assert.equal(after.scanCount, before.scanCount);
+    assert.equal(after.cacheMisses, 0, "the scan entry point must never be called");
+    assert.equal(after.cacheHits, 0);
+  } finally {
+    if (linked) removeLink(rootLink);
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("session_start through a symlink to a normal workspace still scans", async (t) => {
+  const container = makeWorkspace("pi-fff-root-skip-symlink-normal-");
+  const realWorkspace = path.join(container, "real");
+  fs.mkdirSync(realWorkspace);
+  fs.writeFileSync(path.join(realWorkspace, "\u65e5\u672c\u8a9e.txt"), "fixture\n");
+  const workspaceLink = path.join(container, "link");
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const linked = symlinkOrSkip(t, realWorkspace, workspaceLink, linkType);
+  try {
+    if (!linked) return;
+    assert.equal(isFilesystemRoot(workspaceLink), false);
+
+    const collector = notifyCollector();
+    const { before, after } = await startSession(workspaceLink, collector.ui);
+
+    assert.equal(after.scanCount, before.scanCount + 1);
+    assert.equal(after.cacheMisses, 1);
+    assert.equal(collector.messages.length, 1);
+    assert.equal(collector.messages[0].type, "warning");
+    assert.match(collector.messages[0].message, /\u65e5\u672c\u8a9e\.txt/);
+  } finally {
+    if (linked) removeLink(workspaceLink);
+    fs.rmSync(container, { recursive: true, force: true });
+  }
 });

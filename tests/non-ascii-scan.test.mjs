@@ -35,25 +35,50 @@ test("hasNonAscii detects multibyte characters", () => {
 });
 
 test("isFilesystemRoot folds case and separators for a win32 drive root", () => {
-  assert.equal(isFilesystemRoot("C:\\", "win32"), true);
-  assert.equal(isFilesystemRoot("c:\\", "win32"), true);
-  assert.equal(isFilesystemRoot("C:/", "win32"), true);
-  assert.equal(isFilesystemRoot("c:/", "win32"), true);
+  for (const spelling of [
+    "C:\\",
+    "c:\\",
+    "C:/",
+    "c:/",
+    "C:\\.",
+    "C:\\foo\\..",
+    "C:\\Users\\..\\..",
+    "\\\\?\\C:\\",
+    "\\\\?\\c:\\",
+    "\\\\?\\C:\\foo\\..",
+    "//?/c:/",
+  ]) {
+    assert.equal(isFilesystemRoot(spelling, "win32"), true, `${spelling} is a win32 drive root`);
+  }
   assert.equal(isFilesystemRoot("C:\\Users\\project", "win32"), false);
   assert.equal(isFilesystemRoot("C:\\Users\\project\\", "win32"), false);
+  assert.equal(isFilesystemRoot("C:\\Users\\project\\..", "win32"), false);
 });
 
 test("isFilesystemRoot recognises a win32 UNC share root only", () => {
-  assert.equal(isFilesystemRoot("\\\\server\\share", "win32"), true);
-  assert.equal(isFilesystemRoot("\\\\server\\share\\", "win32"), true);
+  for (const spelling of [
+    "\\\\server\\share",
+    "\\\\server\\share\\",
+    "//server/share",
+    "//server/share/",
+    "\\\\server\\share\\foo\\..",
+    "\\\\server\\share\\vault\\..",
+    "\\\\?\\UNC\\server\\share",
+    "\\\\?\\UNC\\server\\share\\",
+    "//?/UNC/server/share",
+  ]) {
+    assert.equal(isFilesystemRoot(spelling, "win32"), true, `${spelling} is a win32 UNC share root`);
+  }
   assert.equal(isFilesystemRoot("\\\\server\\share\\vault", "win32"), false);
 });
 
 test("isFilesystemRoot accepts the POSIX root and rejects a normal directory", () => {
-  assert.equal(isFilesystemRoot("/", "posix"), true);
-  assert.equal(isFilesystemRoot("//", "posix"), true);
+  for (const spelling of ["/", "//", "///", "/.", "/..", "/foo/..", "/home/user/../.."]) {
+    assert.equal(isFilesystemRoot(spelling, "posix"), true, `${spelling} is the POSIX root`);
+  }
   assert.equal(isFilesystemRoot("/home/user/project", "posix"), false);
   assert.equal(isFilesystemRoot("/home/user/project/", "posix"), false);
+  assert.equal(isFilesystemRoot("/home/user/project/../..", "posix"), false);
 });
 
 // The extension calls the helper with the host platform and an absolute
@@ -63,6 +88,7 @@ test("isFilesystemRoot answers for the host platform and real paths", () => {
   const repoRoot = path.resolve(root, "..");
   assert.equal(isFilesystemRoot(repoRoot), false);
   assert.equal(isFilesystemRoot(path.parse(repoRoot).root), true);
+  assert.equal(isFilesystemRoot(path.parse(repoRoot).root + "."), true);
 });
 
 test("toAsciiSlug converts mixed script basenames", () => {
@@ -348,6 +374,50 @@ function symlinkWorkspace(t, name) {
   return fs.mkdtempSync(path.join(symlinkScratchRoot, name));
 }
 
+function removeLink(linkPath) {
+  try {
+    fs.unlinkSync(linkPath);
+  } catch {
+    try {
+      fs.rmdirSync(linkPath);
+    } catch {
+      // The link is already gone; nothing left to clean up.
+    }
+  }
+}
+
+test("isFilesystemRoot resolves a symlink to the filesystem root", (t) => {
+  const tmp = symlinkWorkspace(t, "fff-guard-root-symlink-");
+  const links = [];
+  try {
+    const rootDir = path.parse(tmp).root;
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    const rootLink = path.join(tmp, "root-link");
+    if (!symlinkOrSkip(t, rootDir, rootLink, linkType)) return;
+    links.push(rootLink);
+    assert.equal(isFilesystemRoot(rootLink), true);
+    assert.equal(isFilesystemRoot(rootLink + path.sep), true);
+    if (process.platform !== "win32") {
+      // On POSIX, `readdirSync` follows the link before resolving `..`, so a
+      // purely lexical check would miss this path and walk the whole
+      // filesystem. Windows collapses `..` before reaching the reparse point.
+      assert.equal(isFilesystemRoot(rootLink + path.sep + ".."), true);
+      assert.equal(isFilesystemRoot(rootLink + path.sep + "."), true);
+    }
+
+    // A symlink to a normal directory is still a workspace, not a root.
+    const normalDir = path.join(tmp, "normal");
+    fs.mkdirSync(normalDir);
+    const normalLink = path.join(tmp, "normal-link");
+    if (!symlinkOrSkip(t, normalDir, normalLink, linkType)) return;
+    links.push(normalLink);
+    assert.equal(isFilesystemRoot(normalLink), false);
+  } finally {
+    for (const link of links) removeLink(link);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("scanNonAsciiPaths records a non-ASCII symlink name without following it", (t) => {
   const tmp = symlinkWorkspace(t, "fff-guard-symlink-name-");
   try {
@@ -545,6 +615,117 @@ test("scanNonAsciiPaths stays silent for an ASCII-only excluded directory", () =
     // `node_modules/ascii.txt` and friends never appear, so an ASCII-only tree
     // under an excluded name yields an empty scan.
     assert.deepEqual(scanNonAsciiPaths(tmp), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// A Windows filesystem is case-insensitive, so an on-disk `Node_Modules`,
+// `.GIT` or `.Claude` is the same directory the exclusion list names in lower
+// case, and walking it is the most expensive mistake the list can make. The
+// scan takes an injectable `platform` (the same style as `buildRenamePlan`) so
+// both branches are pinned here whatever the host: no case below depends on the
+// runner's platform or on its filesystem's case sensitivity, and each fixture
+// creates only one casing per parent directory.
+const mixedCaseExcludedNames = ["Node_Modules", ".GIT", ".Claude"];
+const caseSensitivePlatforms = ["linux", "darwin"];
+
+test("scanNonAsciiPaths skips mixed-case excluded directories on win32", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-win32-");
+  try {
+    for (const name of mixedCaseExcludedNames) {
+      fs.mkdirSync(path.join(tmp, name, "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, name, "日本語.txt"), "fixture\n");
+      fs.writeFileSync(
+        path.join(tmp, name, "pkg", "日本語.txt"),
+        "fixture\n"
+      );
+    }
+
+    // Nothing outside the excluded directories exists, so an unguarded walk
+    // would report two non-ASCII files per mixed-case name.
+    assert.deepEqual(scanNonAsciiPaths(tmp, "win32"), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths still walks a mixed-case excluded directory on POSIX", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-posix-");
+  try {
+    fs.mkdirSync(path.join(tmp, "Node_Modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "Node_Modules", "日本語.txt"), "fixture\n");
+    fs.writeFileSync(
+      path.join(tmp, "Node_Modules", "pkg", "日本語.txt"),
+      "fixture\n"
+    );
+
+    // A case-sensitive filesystem really does distinguish `Node_Modules` from
+    // `node_modules`, so the directory stays owned by the scan.
+    const expected = [
+      "Node_Modules/pkg/日本語.txt",
+      "Node_Modules/日本語.txt",
+    ].sort();
+    for (const platform of caseSensitivePlatforms) {
+      assert.deepEqual(
+        scanNonAsciiPaths(tmp, platform)
+          .map((e) => e.relativePath)
+          .sort(),
+        expected,
+        `${platform} must keep the case-sensitive exclusion match`
+      );
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths folds the case of the excluded entry only on win32", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-entry-");
+  try {
+    // A mixed-case excluded name inside a non-ASCII directory: the outer
+    // segment stays the actionable finding, the dependency file below it is
+    // not walked.
+    fs.mkdirSync(path.join(tmp, "日本語", "Node_Modules"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "日本語", "Node_Modules", "日本語.txt"),
+      "fixture\n"
+    );
+    // A mixed-case excluded name inside an ASCII directory must not stop the
+    // walk of its siblings.
+    fs.mkdirSync(path.join(tmp, "src", "Node_Modules"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "src", "Node_Modules", "日本語.txt"),
+      "fixture\n"
+    );
+    fs.writeFileSync(path.join(tmp, "src", "日本語.txt"), "fixture\n");
+
+    assert.deepEqual(
+      scanNonAsciiPaths(tmp, "win32")
+        .map((e) => e.relativePath)
+        .sort(),
+      ["src/日本語.txt", "日本語"].sort()
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scanNonAsciiPaths skips exactly-cased excluded names on every platform", () => {
+  const tmp = excludeWorkspace("fff-guard-exclude-case-exact-");
+  try {
+    for (const name of EXCLUDE_DIRS) {
+      fs.mkdirSync(path.join(tmp, name), { recursive: true });
+      fs.writeFileSync(path.join(tmp, name, "日本語.txt"), "fixture\n");
+    }
+
+    for (const platform of ["win32", ...caseSensitivePlatforms]) {
+      assert.deepEqual(
+        scanNonAsciiPaths(tmp, platform),
+        [],
+        `${platform} must skip the exactly-cased names`
+      );
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

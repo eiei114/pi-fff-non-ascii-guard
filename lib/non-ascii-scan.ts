@@ -14,6 +14,22 @@ export function toPosix(p: string): string {
 }
 
 /**
+ * Strip the win32 extended-length namespace prefix (`\\?\`) from a drive or
+ * UNC spelling so `path.win32` can parse its root; other namespace forms are
+ * left as-is. `\\?\C:\` and `\\?\UNC\server\share` name the same roots as
+ * `C:\` and `\\server\share`, and `fs.realpathSync` can hand them back.
+ */
+function stripWin32Namespace(target: string): string {
+  const match = /^[\\/]{2}\?[\\/](.+)$/.exec(target);
+  if (!match) return target;
+  const rest = match[1];
+  if (/^[A-Za-z]:/.test(rest)) return rest;
+  const unc = /^UNC[\\/](.+)$/i.exec(rest);
+  if (unc) return "\\\\" + unc[1];
+  return target;
+}
+
+/**
  * Comparison key for the root check below: a trailing separator belongs to
  * the root itself (`/`, `C:\`) instead of naming a component, and win32
  * spells the same root `C:\` or `c:\`, so the comparison folds case there.
@@ -24,25 +40,49 @@ function rootCompareKey(value: string, platform: string): string {
 }
 
 /**
+ * Lexical root check for a target, using the platform-specific `path`
+ * implementation so a win32 spelling is recognised on a POSIX host and a
+ * POSIX root is not resolved against a win32 working directory.
+ */
+function rootPathCheck(target: string, platform: string): boolean {
+  const pathImpl = platform === "win32" ? path.win32 : path.posix;
+  const normalized =
+    platform === "win32" ? stripWin32Namespace(target) : target;
+  const resolved = pathImpl.resolve(normalized);
+  const root = pathImpl.parse(resolved).root;
+  return rootCompareKey(resolved, platform) === rootCompareKey(root, platform);
+}
+
+/**
  * True when `target` is a filesystem root: `/` on POSIX, `C:\` or a UNC
  * share root on win32. A root is never a checkout, so a scan there cannot
  * produce an actionable result (no rename clears a non-ASCII workspace
  * root either), while the walk itself is unbounded synchronous work the
  * host waits for before it can answer any RPC: an ACP `session/new` whose
- * cwd is `/` times out. `platform` is injectable so the win32 spelling
- * stays testable on any host, in the same style as `buildRenamePlan`.
+ * cwd is `/` times out. On the host platform a lexical non-root is also
+ * resolved with `fs.realpathSync`, so a symlink to the root or a POSIX path
+ * like `<link>/..` that only reaches the root after following the link is
+ * still recognised; `platform` is injectable so the win32 spelling stays
+ * testable on any host, in the same style as `buildRenamePlan`.
  */
 export function isFilesystemRoot(
   target: string,
   platform = process.platform
 ): boolean {
-  // The platform-specific implementation, not `path`: a win32 spelling has
-  // to be recognised on a POSIX host, and a POSIX root must not be resolved
-  // against a win32 working directory.
-  const pathImpl = platform === "win32" ? path.win32 : path.posix;
-  const resolved = pathImpl.resolve(target);
-  const root = pathImpl.parse(resolved).root;
-  return rootCompareKey(resolved, platform) === rootCompareKey(root, platform);
+  if (rootPathCheck(target, platform)) return true;
+  if (platform === process.platform) {
+    try {
+      // `readdirSync` follows symlinks, so a lexical non-root can still be
+      // the root. Resolve the raw target the way `readdirSync` would; a
+      // missing path throws and stays false (the scan would only catch ENOENT
+      // and return empty).
+      return rootPathCheck(fs.realpathSync(target), platform);
+    } catch {
+      // The target cannot be resolved (for example a synthetic win32 spelling
+      // on a POSIX host); the lexical check above is already false.
+    }
+  }
+  return false;
 }
 
 export type NonAsciiKind = "file" | "directory";
@@ -91,10 +131,32 @@ export function countNonAsciiByKind(entries: NonAsciiEntry[]): {
   return { files: files.length, dirs: directories.length, total: entries.length };
 }
 
-export function scanNonAsciiPaths(cwd: string): NonAsciiEntry[] {
+/**
+ * Walk `cwd` and report every non-ASCII path segment.
+ *
+ * `platform` is injectable (the same style as `buildRenamePlan`) so the Windows
+ * exclusion rule is testable on a POSIX runner.
+ */
+export function scanNonAsciiPaths(
+  cwd: string,
+  platform = process.platform
+): NonAsciiEntry[] {
   const results: NonAsciiEntry[] = [];
   const seen = new Set<string>();
   const cwdHasNonAscii = hasNonAscii(toPosix(cwd));
+
+  // Windows filesystems are case-insensitive, so an on-disk `Node_Modules` is
+  // the same directory as `node_modules` and must not be walked either. POSIX
+  // keeps the exact match: folding case there would hide a real directory from
+  // the panic-prevention scan.
+  const foldExcludeCase = platform === "win32";
+  const excludedDirs = foldExcludeCase
+    ? new Set(Array.from(EXCLUDE_DIRS, (name) => name.toLowerCase()))
+    : EXCLUDE_DIRS;
+
+  function isExcludedDir(name: string): boolean {
+    return excludedDirs.has(foldExcludeCase ? name.toLowerCase() : name);
+  }
 
   if (cwdHasNonAscii) {
     record(".", "directory");
@@ -126,7 +188,7 @@ export function scanNonAsciiPaths(cwd: string): NonAsciiEntry[] {
     }
 
     for (const entry of entries) {
-      if (EXCLUDE_DIRS.has(entry.name)) continue;
+      if (isExcludedDir(entry.name)) continue;
       const flagged = inNonAsciiSubtree || hasNonAscii(entry.name);
 
       if (entry.isDirectory()) {
